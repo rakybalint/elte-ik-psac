@@ -1,0 +1,51 @@
+= Docker Parancsok és Használatuk
+
+Ez a dokumentum a leggyakoribb Docker CLI parancsokat, azok funkcióját és használati módját mutatja be.
+
+== RUN (docker run)
+
+Mire jó: A parancssorban (CLI) egy új konténer létrehozására és elindítására szolgál egy meglévő képfájlból (image).
+
+Hogyan használd: docker run -d -p 8080:80 nginx (elindít egy Nginx konténert a háttérben).
+
+== Port publikálás (-p)
+
+Mire jó: A konténer portjainak külvilág felé történő megnyitására a -p (publish) flaget használjuk. A -p végzi el a tényleges port-összekötést (port forwarding) a gazdagép és a konténer között.
+
+Hogyan használd: docker run -p 8080:80 <image> (a gazdagép 8080-as portját összeköti a konténer 80-as portjával).
+
+== VOLUME (docker volume / -v flag)
+
+Mire jó: Adatok tartós tárolására. Mivel a konténerek törlésekor a bennük lévő adatok is elvesznek, a volume-ok segítségével a gazdagépen biztonságosan tárolhatók az olyan fontos adatok, mint például egy adatbázis fájljai.
+
+Hogyan használd: docker run -v my_volume:/var/lib/mysql <image> (hozzácsatol egy volume-ot a konténer adott könyvtárához).
+
+== NETWORK (docker network)
+
+Mire jó: Virtuális hálózatok létrehozására és kezelésére a Dockerben. Lehetővé teszi, hogy a különböző konténerek biztonságosan és elszigetelten kommunikálhassanak egymással (pl. egy weboldal és egy adatbázis konténer összekötése).
+
+Hogyan használd: docker network create my_net, majd csatlakoztatás futtatáskor: docker run --network my_net <image>.
+
+== MOUNT (--mount flag)
+
+Mire jó: Hasonló a -v (volume) flaghez, de ez a legmodernebb, legolvashatóbb és legszigorúbb módja a fájlok, könyvtárak vagy volume-ok becsatolásának a gazdagépről a konténerbe (bind mount).
+
+Hogyan használd: docker run --mount type=bind,source=/host/mappa,target=/kontener/mappa <image>.
+
+== EXEC (docker exec)
+
+Mire jó: Egy már futó konténeren belül indít el egy új folyamatot vagy parancsot. Leggyakrabban arra használják, hogy belépjenek a konténer parancssorába hibakeresés céljából.
+
+Hogyan használd: docker exec -it <konténer_neve> /bin/bash (interaktív terminált nyit a konténerben).
+
+== STOP (docker stop)
+
+Mire jó: Egy futó konténer biztonságos leállítására. Időt ad a konténerben futó folyamatoknak, hogy megfelelően befejezzék a működésüket, mielőtt a rendszer kilövi őket.
+
+Hogyan használd: docker stop <konténer_neve_vagy_id>.
+
+== RESTART (docker restart)
+
+Mire jó: Egy konténer újraindítására. Gyakorlatilag egy stop és egy azt követő start parancsot hajt végre egymás után. Hasznos, ha például egy konfigurációs fájl módosítása után újra kell tölteni a szolgáltatást.
+
+Hogyan használd: docker restart <konténer_neve_vagy_id>.
