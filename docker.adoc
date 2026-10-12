@@ -2,6 +2,13 @@
 
 Ez a dokumentum a leggyakoribb Docker CLI parancsokat, azok funkcióját és használati módját mutatja be.
 
+[source, bash]
+docker run --rm grycap/cowsay 
+
+[source, bash]
+docker run --rm grycap/cowsay /usr/games/cowsay "Hello World"
+
+
 == RUN (docker run)
 
 Mire jó: A parancssorban (CLI) egy új konténer létrehozására és elindítására szolgál egy meglévő képfájlból (image).
