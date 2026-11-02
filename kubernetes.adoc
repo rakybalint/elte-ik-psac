@@ -1,0 +1,146 @@
+= Kubernetes Jegyzet és Demó Összefoglaló
+:toc:
+:toc-title: Tartalomjegyzék
+:sectnums:
+
+Tartalmazza a Kubernetes alapkoncepcióit, a telepítendő eszközöket, a Helm csomagkezelő használatát és a gyakorlati demó lépéseit.
+
+== Kubernetes Alapok (Basics)
+
+A Kubernetes (K8s) egy nyílt forráskódú konténer-orkesztrációs rendszer, amely automatizálja a szoftverek telepítését, méretezését és kezelését.
+
+=== Pod
+A Pod a Kubernetes legkisebb, létrehozható egysége.
+
+- Egy Pod egy vagy több konténert (pl. Docker konténerek) foglal magába.
+- A Podban lévő konténerek osztoznak a hálózati erőforrásokon (IP-cím, portok) és a tárolókon (Volume-ok).
+- A Podok általában "eldobhatók", tehát ha egy node meghibásodik, a K8s újraindítja a Podot egy másik node-on.
+
+=== Deployment / Scale
+A Deployment felelős az állapotmentes (stateless) alkalmazások kezeléséért.
+
+- **Telepítés és Frissítés:** Biztosítja, hogy a megadott számú Pod folyamatosan fusson, és támogatja az állásidő nélküli frissítéseket (Rolling Updates).
+- **Scale (Skálázás):** Lehetővé teszi az alkalmazás példányszámának (replica) dinamikus növelését vagy csökkentését a terheléstől függően.
+
+=== DaemonSet
+A DaemonSet biztosítja, hogy a klaszter összes (vagy bizonyos feltételeknek megfelelő) csomópontján (Node) pontosan egy példány fusson az adott Podból.
+
+- Jellemző felhasználási területek: logolás (pl. Fluentd), monitorozó eszközök (pl. Prometheus Node Exporter), vagy hálózati pluginek futtatása.
+
+=== StatefulSet
+A StatefulSet a Deploymenthez hasonló, de állapottartó (stateful) alkalmazásokhoz (pl. adatbázisokhoz, mint a MySQL vagy a PostgreSQL) van kitalálva.
+
+- Garantálja a Podok sorrendiségét a létrehozáskor és a törléskor.
+- Állandó, egyedi hálózati azonosítót és perzisztens tárhelyet (Persistent Volume) biztosít minden egyes Pod számára, amely egy újraindítás után is megmarad.
+
+=== ConfigMap
+A ConfigMap egy kulcs-érték párokat tartalmazó objektum, amely konfigurációs adatokat tárol.
+
+- Segítségével a környezetspecifikus beállítások (pl. adatbázis URL, logolási szint) leválaszthatók a konténerképről (image), így az alkalmazás kódja hordozhatóbb marad.
+
+=== Secret
+A Secret a ConfigMaphez hasonló, de érzékeny adatok (pl. jelszavak, OAuth tokenek, SSH kulcsok) tárolására szolgál.
+
+- Az adatok Base64 kódolással vannak tárolva (és opcionálisan titkosítva a K8s etcd adatbázisában), ami biztonságosabbá teszi a jelszavak kezelését, mintha azokat a forráskódban vagy egyszerű környezeti változókban tárolnánk.
+
+== Telepítés (Install)
+
+Ahhoz, hogy a Kubernetes klasztert hatékonyan lehessen kezelni és monitorozni, néhány alapvető komponenst és eszközt telepíteni kell.
+
+=== k9s CLI Tool
+A `k9s` egy rendkívül népszerű, terminál alapú felület (TUI) a Kubernetes klaszterek interaktív kezelésére.
+
+- Jelentősen meggyorsítja a munkát, mivel nem kell hosszú `kubectl` parancsokat gépelni.
+- Gyors navigációt biztosít a Podok, logok, Deploymentek és egyéb erőforrások között.
+
+=== Kubernetes Dashboard
+A Kubernetes hivatalos, webalapú grafikus felhasználói felülete.
+
+- Lehetővé teszi a klaszter állapotának vizuális áttekintését, alkalmazások telepítését, hibakeresést és az erőforrások kezelését.
+
+=== Metrics Server
+Egy alapvető komponens, amely összegyűjti az erőforrás-felhasználási adatokat (CPU, memória) a klaszter csomópontjaitól és Podjaitól.
+
+- Ezek az adatok elengedhetetlenek a Horizontal Pod Autoscaler (HPA) működéséhez, amely ezen metrikák alapján skálázza fel vagy le a Podokat.
+
+=== Access/Login to K8s Dashboard
+A Dashboard alapértelmezés szerint nem érhető el nyilvánosan, és hitelesítést igényel.
+
+- A belépéshez általában egy Service Accountot kell létrehozni a megfelelő jogosultságokkal (RBAC - Role-Based Access Control).
+- A bejelentkezés leggyakrabban egy Bearer Token (hozzáférési token) generálásával és annak a webes felületen történő megadásával történik.
+
+== Kubernetes Helm
+
+A Helm a Kubernetes "csomagkezelője" (hasonló az `apt`-hoz vagy a `yum`-hoz). A Helm csomagokat **Chart**-oknak nevezzük, amelyek előre konfigurált Kubernetes erőforrásokat tartalmaznak.
+
+=== Install WordPress és MySQL
+A Helm segítségével komplex alkalmazás-stackek is percek alatt telepíthetők.
+
+- Egy WordPress oldal üzemeltetéséhez szükség van egy adatbázisra (MySQL) és magára a webalkalmazásra (WordPress).
+- A Helm Chart automatikusan létrehozza a szükséges Deploymenteket, StatefulSeteket, Service-eket és Secreteket (pl. a MySQL root jelszavának legenerálásához), majd összeköti a WP-t a MySQL-lel.
+
+== Demó Feladatok (Demo): WordPress futtatása WSL-en
+
+A demó célja a WordPress telepítése, tesztelése és a Kubernetes hibatűrő képességének (öngyógyítás) bemutatása közvetlenül a WSL terminálból, a `kind` (Kubernetes in Docker) használatával.
+
+=== 1. Kubernetes klaszter elindítása
+A futtatáshoz a Docker Desktopnak (vagy a Docker engine-nek) futnia kell a háttérben. Egy új, tiszta Kubernetes klaszter létrehozásához add ki a következő parancsot:
+[source,bash]
+----
+kind create cluster
+----
+(A `kubectl get nodes` paranccsal ellenőrizheted, hogy a státusz "Ready" lett-e.)
+
+=== 2. WordPress és MySQL telepítése Helm segítségével (Setup WP)
+A Bitnami Helm chartja automatikusan felhúzza a WordPress-t és a hozzá tartozó adatbázist.
+[source,bash]
+----
+# Helm tároló hozzáadása és frissítése
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm repo update
+
+# A WordPress alkalmazás telepítése
+helm install my-wordpress bitnami/wordpress
+----
+
+=== 3. Admin jelszó lekérése
+A telepítés generál egy biztonságos jelszót az adminisztrátori fiókhoz. Ezt az alábbi paranccsal tudod visszafejteni:
+[source,bash]
+----
+kubectl get secret my-wordpress -o jsonpath="{.data.wordpress-password}" | base64 -d; echo
+----
+*(A WordPress felhasználónév alapértelmezetten: `user`)*
+
+=== 4. Böngészős elérés (Access WP - Port-forward)
+Ahhoz, hogy a böngésződből elérd a klaszterben futó WordPresst, át kell irányítanod a hálózati forgalmat.
+Először várd meg, amíg a Podok `Running` és `1/1 Ready` állapotba kerülnek:
+[source,bash]
+----
+kubectl get pods -w
+----
+Ha elindultak (Ctrl+C-vel kiléphetsz a figyelésből), indítsd el a port-forwardingot:
+[source,bash]
+----
+kubectl port-forward svc/my-wordpress 8080:80
+----
+Ezután az oldal elérhető a böngészőből a `http://localhost:8080` címen, az admin felület pedig a `http://localhost:8080/wp-admin` címen. *(Ezt a terminál ablakot hagyd nyitva, amíg böngészel!)*
+
+=== 5. Hibatűrés tesztelése (Pod Kill Survives Setup)
+A Kubernetes öngyógyító (self-healing) mechanizmusának tesztelése:
+1. Nyiss egy **új** WSL terminál lapot.
+2. Kérdezd le a futó Podokat, és másold ki a WordPress Pod pontos nevét:
+[source,bash]
+----
+kubectl get pods
+----
+3. Töröld (kill) a kiválasztott Podot:
+[source,bash]
+----
+kubectl delete pod <a-kimasolt-pod-neve>
+----
+4. Figyeld meg az azonnali újraindulást:
+[source,bash]
+----
+kubectl get pods -w
+----
+A Kubernetes azonnal észleli a hiányt, és elindít egy új Podot (Pending -> Creating -> Running állapotok), így a szolgáltatás túléli a leállást, és a WordPress újra elérhető lesz adatvesztés nélkül.
