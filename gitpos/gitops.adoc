@@ -1,0 +1,248 @@
+= Kubernetes és GitOps (IaC) – Flux CD munkafolyamat
+:toc: left
+:toc-title: Tartalomjegyzék
+:icons: font
+:source-highlighter: highlight.js
+
+Ez a dokumentum a *Kubernetes alapú GitOps (Infrastructure as Code – IaC)* munkafolyamatát és főbb lépéseit foglalja össze a *Flux CD* eszköz használatával.
+
+== 1. Alapfogalmak: GitOps és Infrastructure as Code (IaC)
+
+* *Infrastructure as Code (IaC):* Az infrastruktúra (szerverek, hálózatok, Kubernetes erőforrások) deklaratív leírása verziókövetett konfigurációs fájlokban (pl. YAML), manuális kattintgatás vagy imperatív parancsok helyett.
+* *GitOps:* Olyan üzemeltetési modell, ahol a Git repository jelenti az „egyetlen igazságforrást” (_Single Source of Truth_) az infrastruktúra és az alkalmazások kívánt állapotára nézve. Egy automatizált operátor (jelen esetben a Flux CD) folyamatosan figyeli a Git repót, és szinkronizálja a Kubernetes klaszter állapotát a repóban leírtakkal.
+
+== 2. Flux CD telepítése
+
+A munkafolyamat első technikai lépése a Flux CLI (parancssori eszköz) telepítése.
+
+Telepítés WSL-ben:
+
+[source,bash]
+----
+curl -s https://fluxcd.io/install.sh | sudo bash
+----
+
+== 3. Git repository létrehozása
+
+Egy új https://github.com/rakybalint/elte-ik-psac-gitops[GitHub] repository létrehozása, amely a Kubernetes klaszter konfigurációs fájljait, illetve a telepítendő alkalmazások definícióit fogja tárolni.
+
+== 4. Bootstrap folyamat
+
+Klaszter létrehozása:
+
+[source,bash]
+----
+kind create cluster --name gitops-cluster
+----
+
+image::images/claster_created.png[Klaszter létrehozás]
+
+Előfeltételek megnézése:
+
+[source,bash]
+----
+flux check --pre
+----
+
+image::images/pre_req.png[Előfeltételek ellenőrzése]
+
+A `flux bootstrap` parancs futtatásával történik meg a klaszter és a Git repository összekapcsolása:
+
+* Telepíti a Flux CD vezérlőkomponenseit (_controllereket_) a Kubernetes klaszterbe.
+* Összeköti a klasztert a létrehozott Git repositoryval.
+* Elhelyezi a repóban a Flux saját alapkonfigurációját.
+
+[source,bash]
+----
+flux bootstrap github --owner=rakybalint --repository=elte-ik-psac-gitops
+----
+
+image::images/bootstrap.png[Bootstrap]
+
+== 5. Alkalmazások telepítése Flux CD-vel (HelmRelease)
+
+A deklaratív állapot leírása YAML fájlokkal történik, amelyeket a Flux automatikusan alkalmaz a klaszteren. Összetett rendszerek esetén (amelyeket jellemzően Helm chartokkal csomagolnak) a Flux a `HelmRelease` nevű Custom Resource (CRD) segítségével kezeli a telepítést és a frissítéseket.
+
+=== 5.1. WordPress + MariaDB (MySQL) telepítése
+
+A telepítéshez a repository gyökerében egy `wordpress/` mappát hoztunk létre három deklaratív YAML erőforrással:
+
+1. *`wordpress/namespace.yaml` – Elkülönített névtér létrehozása:*
++
+[source,yaml]
+----
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wordpress
+----
+
+2. *`wordpress/helmrepository.yaml` – A Bitnami OCI Helm chart tároló regisztrálása:*
++
+[source,yaml]
+----
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: bitnami
+  namespace: flux-system
+spec:
+  interval: 1h
+  type: oci
+  url: oci://registry-1.docker.io/bitnamicharts
+----
+
+3. *`wordpress/helmrelease.yaml` – A WordPress és a MariaDB adatbázis deklaratív konfigurációja:*
++
+[source,yaml]
+----
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: wordpress
+  namespace: wordpress
+spec:
+  interval: 10m
+  chart:
+    spec:
+      chart: wordpress
+      version: "*"
+      sourceRef:
+        kind: HelmRepository
+        name: bitnami
+        namespace: flux-system
+      interval: 1h
+  values:
+    service:
+      type: ClusterIP
+    wordpressUsername: admin
+    wordpressPassword: AdminPassword123!
+    wordpressEmail: admin@example.com
+    wordpressBlogName: "GitOps WordPress Blog"
+    mariadb:
+      enabled: true
+      auth:
+        rootPassword: RootPassword123!
+        database: bitnami_wordpress
+        username: bn_wordpress
+        password: DbPassword123!
+----
+
+==== Szinkronizálás, ellenőrzés és adminisztrátori belépés
+
+[source,bash]
+----
+git add .
+git commit -m "Add WordPress HelmRelease"
+git push
+
+flux reconcile source git flux-system
+flux reconcile kustomization flux-system
+flux get helmreleases -A
+kubectl get pods -n wordpress
+kubectl port-forward -n wordpress svc/wordpress 8080:80
+----
+
+Amint a `wordpress` és a `wordpress-mariadb` podok `1/1 Running` állapotba kerültek és elindult a `port-forward`, az alkalmazás elérhető a böngészőben:
+
+* *Publikus weboldal:* `http://localhost:8080`
+* *Adminisztrátori felület (WP-Admin):* `http://localhost:8080/wp-admin`
+  ** *Felhasználónév:* `admin`
+  ** *Jelszó:* `AdminPassword123!` (a `helmrelease.yaml` fájlban definiált `wordpressPassword` érték)
+
+=== 5.2. Kube-Prometheus-Stack (Prometheus + Grafana) telepítése
+
+A klaszter monitorozásához a `monitoring/` mappában definiáltuk a `kube-prometheus-stack` Helm chartot (amely a Prometheus, Grafana, Alertmanager, Node Exporter és Kube-State-Metrics komponenseket tartalmazza):
+
+1. *`monitoring/namespace.yaml` – Monitoring névtér:*
++
+[source,yaml]
+----
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+----
+
+2. *`monitoring/helmrepository.yaml` – Prometheus Community Helm tároló:*
++
+[source,yaml]
+----
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: prometheus-community
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: https://prometheus-community.github.io/helm-charts
+----
+
+3. *`monitoring/helmrelease.yaml` – Kube-Prometheus-Stack konfiguráció:*
++
+[source,yaml]
+----
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: kube-prometheus-stack
+  namespace: monitoring
+spec:
+  interval: 10m
+  timeout: 10m
+  install:
+    crds: CreateReplace
+  upgrade:
+    crds: CreateReplace
+  chart:
+    spec:
+      chart: kube-prometheus-stack
+      version: "*"
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+        namespace: flux-system
+      interval: 1h
+  values:
+    grafana:
+      enabled: true
+      adminPassword: AdminPassword123!
+      service:
+        type: ClusterIP
+    prometheus:
+      service:
+        type: ClusterIP
+    kubeEtcd:
+      enabled: false
+    kubeControllerManager:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+----
+
+== 6. Monitoring ellenőrzése (Grafana)
+
+A YAML fájlok Gitbe történő feltöltése (`git push`) és a Flux szinkronizálása után a WordPress és a Grafana egyidejűleg is futtatható külön terminálokban (vagy háttérben futtatott `port-forward` folyamatokkal) a klaszter valós idejű monitorozásához:
+
+1. *Podok ellenőrzése és párhuzamos port-forwarding indítása:*
++
+[source,bash]
+----
+kubectl get pods -n monitoring
+
+# Két külön terminálban (vagy '&' jellel háttérbe küldve):
+kubectl port-forward -n wordpress svc/wordpress 8080:80 &
+kubectl port-forward -n monitoring svc/kube-prometheus-stack-grafana 3000:80 &
+----
+
+2. *Bejelentkezés a Grafana webes felületére:*
++
+* *URL:* `http://localhost:3000`
+* *Felhasználónév:* `admin`
+* *Jelszó:* `AdminPassword123!`
+
+3. *Alkalmazások és erőforrások monitorozása a dashboardokon:*
++
+* A bal oldali menüben nyissuk meg a *Dashboards* menüpontot.
+* A klaszter teljes erőforrás-használatának ellenőrzéséhez válasszuk a *Kubernetes / Compute Resources / Cluster* dashboardot.
+* A WordPress és az adatbázis konténerek élő terhelésének vizsgálatához nyissuk meg a *Kubernetes / Compute Resources / Namespace (Pods)* dashboardot, és a felső szűrőben állítsuk be a `namespace = wordpress` értéket. A WordPress oldal frissítésekor vagy terhelésekor valós időben követhető a podok CPU-, memória- és hálózati forgalmának alakulása.
